@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, useCallback, useEffect, useState } from 'react';
+import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import clsx from 'clsx';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -105,6 +105,10 @@ export const DocsComponent = () => {
         master: isFirst,
       }),
     });
+    if (!res.ok) {
+      toaster.show(t('docs_create_failed', 'Could not create the doc'), 'warning');
+      return;
+    }
     const { id } = await res.json();
     await mutate();
     select(id);
@@ -198,11 +202,15 @@ const DocEditor: FC<{
   const [master, setMaster] = useState(false);
   const [mode, setMode] = useState<'edit' | 'preview'>('preview');
   const [saving, setSaving] = useState(false);
+  // the form takes the server values once; a save must not reset the text
+  // or the mode, or keystrokes typed during the request are lost
+  const loaded = useRef(false);
 
   useEffect(() => {
-    if (!doc) {
+    if (!doc || loaded.current) {
       return;
     }
+    loaded.current = true;
     setTitle(doc.title);
     setContent(doc.content);
     setMaster(doc.master);
@@ -215,6 +223,14 @@ const DocEditor: FC<{
 
   useEffect(() => {
     onDirtyChange(dirty);
+    if (!dirty) {
+      return;
+    }
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
   const save = useCallback(async () => {
@@ -248,7 +264,11 @@ const DocEditor: FC<{
     ) {
       return;
     }
-    await fetch(`/documents/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/documents/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      toaster.show(t('docs_delete_failed', 'Could not delete the doc'), 'warning');
+      return;
+    }
     onDeleted();
   }, [id, doc]);
 
