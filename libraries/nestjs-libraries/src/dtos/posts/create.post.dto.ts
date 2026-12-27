@@ -126,6 +126,12 @@ export class CreatePostDto {
   @IsDateString()
   date: string;
 
+  // only for a draft: true keeps it in the backlog, false gives it its date.
+  // Left as it is when the caller doesn't send one.
+  @IsOptional()
+  @IsBoolean()
+  backlog?: boolean;
+
   @IsArray()
   @IsDefined()
   @ValidateNested({ each: true })

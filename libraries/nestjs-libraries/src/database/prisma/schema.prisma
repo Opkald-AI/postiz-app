@@ -518,6 +518,9 @@ model Post {
   creationMethod             CreationMethod            @default(UNKNOWN)
   lastMessageId              String?
   intervalInDays             Int?
+  // a draft without a date yet: it shows in the backlog and not on the calendar,
+  // its publishDate means nothing until it gets one
+  backlog                    Boolean                   @default(false)
   error                      String?
   createdAt                  DateTime                  @default(now())
   updatedAt                  DateTime                  @updatedAt

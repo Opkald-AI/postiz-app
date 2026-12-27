@@ -235,7 +235,9 @@ export const AddEditModalInnerInner: FC<AddEditModalProps> = (props) => {
           addInternalValue(0, sibling.integration, postValues(sibling.posts));
           setChannelDate(
             sibling.integration,
-            fromUtc(sibling.posts[0].publishDate)
+            sibling.posts[0].backlog
+              ? props.date
+              : fromUtc(sibling.posts[0].publishDate)
           );
         }
       }

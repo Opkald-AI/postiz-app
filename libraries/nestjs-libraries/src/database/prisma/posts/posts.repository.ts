@@ -244,6 +244,7 @@ export class PostsRepository {
       },
       deletedAt: null as Date | null,
       parentPostId: null as string | null,
+      backlog: false,
     };
 
     const select = {
@@ -362,7 +363,7 @@ export class PostsRepository {
         ? {
             state: State.QUEUE,
           }
-        : stateFilter === 'draft'
+        : stateFilter === 'draft' || stateFilter === 'backlog'
         ? { state: State.DRAFT }
         : stateFilter === 'published'
         ? { state: State.PUBLISHED }
@@ -386,14 +387,16 @@ export class PostsRepository {
         },
       ],
       ...stateAndDate,
+      backlog: stateFilter === 'backlog',
       // Published posts were already posted (publishDate in the past), so fetch
       // all of them; everything else stays upcoming. Ordering handles the rest.
-      ...(stateFilter === 'published'
+      // A post in the backlog has no date to filter on.
+      ...(stateFilter === 'published' || stateFilter === 'backlog'
         ? {}
         : { publishDate: { gte: dayjs.utc().toDate() } }),
       deletedAt: null as Date | null,
       parentPostId: null as string | null,
-      intervalInDays: null as number | null,
+      ...(stateFilter === 'backlog' ? {} : { intervalInDays: null }),
 
       integration: {
         deletedAt: null as any,
@@ -416,9 +419,10 @@ export class PostsRepository {
         where,
         skip,
         take: limit,
-        orderBy: {
-          publishDate: orderDirection,
-        },
+        orderBy:
+          stateFilter === 'backlog'
+            ? { createdAt: 'desc' }
+            : { publishDate: orderDirection },
         select: {
           id: true,
           content: true,
@@ -582,6 +586,7 @@ export class PostsRepository {
             releaseURL: true,
             releaseId: true,
             state: true,
+            backlog: true,
             intervalInDays: true,
             group: true,
             integrationId: true,
@@ -833,6 +838,8 @@ export class PostsRepository {
       },
       data: {
         publishDate: dayjs(date).toDate(),
+        // a post that gets a date leaves the backlog
+        backlog: false,
         // schedule: set state to QUEUE (or DRAFT if it was a draft)
         // update: don't change the state
         ...(action === 'schedule'
@@ -895,7 +902,9 @@ export class PostsRepository {
     keepGroup = false,
     // Shared by the posts saved together for several channels, so opening one
     // of them in the editor brings the others.
-    batchId?: string
+    batchId?: string,
+    // Only for a draft, see CreatePostDto
+    backlog?: boolean
   ) {
     const posts: Post[] = [];
     const uuid = uuidv4();
@@ -968,6 +977,8 @@ export class PostsRepository {
           : {
               state:
                 state === 'draft' ? ('DRAFT' as const) : ('QUEUE' as const),
+              // undefined leaves a draft where it is
+              backlog: state === 'draft' ? backlog : false,
             }),
         image: JSON.stringify(value.image),
         settings: JSON.stringify(body.settings),
@@ -1264,6 +1275,7 @@ export class PostsRepository {
       where: {
         deletedAt: null,
         organizationId: orgId,
+        backlog: false,
         publishDate: {
           in: times.map((time) => {
             return date.clone().add(time, 'minutes').toDate();

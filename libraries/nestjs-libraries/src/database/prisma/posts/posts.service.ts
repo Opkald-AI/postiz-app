@@ -1291,7 +1291,8 @@ export class PostsService {
         creationMethod,
         body.inter,
         keepGroup,
-        batchId
+        batchId,
+        body.backlog
       );
 
       if (!posts?.length) {
@@ -1523,6 +1524,13 @@ export class PostsService {
     const getPostById = await this._postRepository.getPostById(id, orgId);
     if (!getPostById) {
       throw new BadRequestException('Post not found');
+    }
+
+    // its date means nothing, scheduling it could publish it right away
+    if (getPostById.backlog && status === 'schedule') {
+      throw new BadRequestException(
+        'This post is in the backlog, give it a date first'
+      );
     }
 
     const state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
