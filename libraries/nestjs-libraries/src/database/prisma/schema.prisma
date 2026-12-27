@@ -39,6 +39,7 @@ model Organization {
   submittedPost       Post[]               @relation("submittedForOrg")
   sets                Sets[]
   signatures          Signatures[]
+  docs                Docs[]
   subscription        Subscription?
   tags                Tags[]
   thirdParty          ThirdParty[]
@@ -439,6 +440,23 @@ model Signatures {
   organization   Organization @relation(fields: [organizationId], references: [id])
 
   @@index([createdAt])
+  @@index([organizationId])
+  @@index([deletedAt])
+}
+
+// Markdown documents of a workspace: the content strategy, patterns and
+// notes. One of them can be the master doc, shown first.
+model Docs {
+  id             String       @id @default(uuid())
+  organizationId String
+  title          String
+  content        String       @default("")
+  master         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
   @@index([organizationId])
   @@index([deletedAt])
 }
