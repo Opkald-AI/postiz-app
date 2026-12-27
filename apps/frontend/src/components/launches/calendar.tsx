@@ -1532,7 +1532,16 @@ export const CalendarItem: FC<{
                     : 'absolute top-0 start-0 w-full line-clamp-1'
                 )}
               >
-                {stripHtmlValidation('none', post.content, false, true, false) ||
+                {stripHtmlValidation(
+                  'none',
+                  // keep the lines of the post apart
+                  showContent
+                    ? post.content.replace(/<\/(p|li|h[1-3])>/gi, '$&\n')
+                    : post.content,
+                  false,
+                  true,
+                  false
+                ).trim() ||
                   t('no_content', 'no content')}
               </div>
             </div>
