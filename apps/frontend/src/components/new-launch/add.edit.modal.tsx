@@ -138,6 +138,19 @@ export const AddEditModalInner: FC<AddEditModalProps> = (props) => {
         }
       }
     }
+
+    // a new post with only one channel to post to starts with it chosen
+    const available = integrations.filter(
+      (i) => !i.inBetweenSteps && !i.disabled && !i.refreshNeeded
+    );
+    if (
+      !existingData.integration &&
+      !props?.set?.posts?.length &&
+      !props?.selectedChannels?.length &&
+      available.length === 1
+    ) {
+      addOrRemoveSelectedIntegration(available[0], {});
+    }
   }, []);
 
   if (existingData.integration && selectedIntegrations.length === 0) {

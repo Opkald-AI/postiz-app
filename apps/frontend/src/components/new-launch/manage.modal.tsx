@@ -840,7 +840,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
 
       let shortLink = false;
 
-      if (!dummy && shortlinkPreference !== 'NO') {
+      // a draft saves without the question, it's asked once the draft is
+      // scheduled
+      if (!dummy && type !== 'draft' && shortlinkPreference !== 'NO') {
         const shortLinkUrl = await (
           await fetch('/posts/should-shortlink', {
             method: 'POST',
