@@ -387,7 +387,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   }, [existingData, mutate, modal, integrations, date, channelDates]);
 
   const schedule = useCallback(
-    (type: 'draft' | 'now' | 'schedule' | 'update') => async () => {
+    (type: 'draft' | 'now' | 'schedule' | 'update', backlog = false) =>
+    async () => {
       let republish = false;
       // the channels saved as another type, the rest are saved as `type`
       const saveAs: Record<string, 'draft' | 'schedule' | 'update'> = {};
@@ -916,6 +917,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           for (const requestType of ['update', 'schedule', 'now', 'draft']) {
             const request = {
               type: requestType,
+              // a channel that only stays a draft stays where it is
+              ...(type === 'draft' && requestType === 'draft'
+                ? { backlog }
+                : {}),
               posts: posts.filter(
                 (p: any) => saveTypeOf(p.integration.id) === requestType
               ),
@@ -953,7 +958,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         if (!addEditSets) {
           mutate();
           toaster.show(
-            !existingData.integration
+            backlog
+              ? t('saved_to_backlog', 'Saved to backlog')
+              : !existingData.integration
               ? t('added_successfully', 'Added successfully')
               : t('updated_successfully', 'Updated successfully')
           );
@@ -993,6 +1000,14 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     ? t('schedule', 'Schedule')
     : t('update', 'Update');
 
+  // a post that went out has no place in the backlog
+  const canBacklog =
+    !dummy &&
+    !addEditSets &&
+    existingPosts.every(
+      (p) => !p.posts?.[0] || ['DRAFT', 'QUEUE'].includes(p.posts[0].state)
+    );
+
   const mobileActions: MobileTopBarAction[] = addEditSets
     ? [
         {
@@ -1021,6 +1036,15 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           variant: 'tertiary',
           onClick: schedule('draft'),
         },
+        ...(canBacklog
+          ? [
+              {
+                label: t('save_to_backlog', 'Save to backlog'),
+                variant: 'tertiary' as const,
+                onClick: schedule('draft', true),
+              },
+            ]
+          : []),
       ];
 
   // the settings sheet links to the channel settings only when there are any
@@ -1303,6 +1327,17 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               </button>
             )}
             <DatePicker onChange={setPickerDate} date={pickerDate} />
+            {canBacklog && (
+              <button
+                disabled={
+                  selectedIntegrations.length === 0 || loading || locked
+                }
+                onClick={schedule('draft', true)}
+                className="cursor-pointer disabled:cursor-not-allowed px-[20px] h-[44px] bg-btnSimple justify-center items-center flex rounded-[8px] text-[15px] font-[600] whitespace-nowrap"
+              >
+                {t('save_to_backlog', 'Save to backlog')}
+              </button>
+            )}
             {!addEditSets && (
               <button
                 disabled={

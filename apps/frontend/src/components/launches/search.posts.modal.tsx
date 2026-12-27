@@ -78,9 +78,11 @@ const SearchPostsPage: FC<{
       {(data?.posts || []).map((post: any) => (
         <div key={post.id} className="flex flex-col gap-[4px]">
           <div className="text-textColor/50 text-[12px]">
-            {fromUtc(post.publishDate).format(
-              isUSCitizen() ? 'MM/DD/YYYY hh:mm A' : 'DD/MM/YYYY HH:mm'
-            )}
+            {post.backlog
+              ? t('backlog', 'Backlog')
+              : fromUtc(post.publishDate).format(
+                  isUSCitizen() ? 'MM/DD/YYYY hh:mm A' : 'DD/MM/YYYY HH:mm'
+                )}
           </div>
           <CalendarItem
             display="day"

@@ -199,7 +199,8 @@ export const usePostActions = (
         mutate();
         return;
       }
-      const date = !isDuplicate
+      // a post in the backlog has no date yet, it starts on the next free one
+      const date = !isDuplicate && !data.posts[0].backlog
         ? null
         : (await (await fetch('/posts/find-slot')).json()).date;
       const publishDate = fromUtc(date || data.posts[0].publishDate);
@@ -762,11 +763,73 @@ export const ListView = () => {
   );
 };
 
+// the drafts without a date
+export const BacklogView = () => {
+  const t = useT();
+  const user = useUser();
+  const { integrations, loading, listPosts } = useCalendar();
+  const { editPost, deletePost, copyDebugJson, openStatistics, openPost } =
+    usePostActions();
+
+  if (loading) {
+    return (
+      <div className="flex flex-col flex-1 items-center justify-center">
+        <div className="text-textColor">{t('loading', 'Loading...')}</div>
+      </div>
+    );
+  }
+
+  if (listPosts.length === 0) {
+    return (
+      <div className="flex flex-col flex-1 items-center justify-center gap-[8px] text-center text-textColor px-[20px]">
+        <div className="text-[16px]">
+          {t('backlog_empty', 'Your backlog is empty')}
+        </div>
+        <div className="text-[14px] opacity-70">
+          {t(
+            'backlog_empty_hint',
+            'Create a post and choose "Save to backlog" to keep it here until you pick a date.'
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col flex-1 relative">
+      <div className="absolute start-0 top-0 w-full h-full overflow-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-[12px] p-[10px]">
+          {listPosts.map((post) => (
+            <CalendarItem
+              key={post.id}
+              display="day"
+              isBeforeNow={false}
+              date={fromUtc(post.publishDate)}
+              state={post.state}
+              statistics={openStatistics(post.id)}
+              openPost={openPost(post)}
+              editPost={editPost(post, false)}
+              duplicatePost={editPost(post, true)}
+              copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
+              post={post}
+              integrations={integrations}
+              deletePost={deletePost(post)}
+              showContent={true}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const Calendar = () => {
   const { display } = useCalendar();
   return (
     <>
-      {display === 'list' ? (
+      {display === 'backlog' ? (
+        <BacklogView />
+      ) : display === 'list' ? (
         <ListView />
       ) : display === 'day' ? (
         <DayView />
@@ -1217,6 +1280,8 @@ export const CalendarItem: FC<{
   state: State;
   display: 'day' | 'week' | 'month';
   showTime?: boolean;
+  // several lines of the post instead of one
+  showContent?: boolean;
   post: Post & {
     integration: Integration;
     tags: {
@@ -1237,6 +1302,7 @@ export const CalendarItem: FC<{
     display,
     deletePost,
     showTime,
+    showContent,
     missingRelease,
     openPost,
   } = props;
@@ -1452,12 +1518,30 @@ export const CalendarItem: FC<{
             isBeforeNow && brandMark && '!grayscale'
           )}
         >
-          <div className="text-start">
-            {state === 'DRAFT' ? t('draft', 'Draft') + ': ' : ''}
-          </div>
+          {!showContent && (
+            <div className="text-start">
+              {state === 'DRAFT' ? t('draft', 'Draft') + ': ' : ''}
+            </div>
+          )}
             <div className="w-full relative">
-              <div className="absolute top-0 start-0 w-full text-ellipsis break-words line-clamp-1 text-start">
-                {stripHtmlValidation('none', post.content, false, true, false) ||
+              <div
+                className={clsx(
+                  'text-ellipsis break-words text-start',
+                  showContent
+                    ? 'line-clamp-[8] whitespace-pre-line'
+                    : 'absolute top-0 start-0 w-full line-clamp-1'
+                )}
+              >
+                {stripHtmlValidation(
+                  'none',
+                  // keep the lines of the post apart
+                  showContent
+                    ? post.content.replace(/<\/(p|li|h[1-3])>/gi, '$&\n')
+                    : post.content,
+                  false,
+                  true,
+                  false
+                ).trim() ||
                   t('no_content', 'no content')}
               </div>
             </div>

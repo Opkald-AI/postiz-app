@@ -16,7 +16,7 @@ import { SearchPostsModal } from '@gitroom/frontend/components/launches/search.p
 
 // Helper function to get start and end dates based on display type
 function getDateRange(
-  display: 'day' | 'week' | 'month' | 'list',
+  display: 'day' | 'week' | 'month' | 'list' | 'backlog',
   referenceDate?: string
 ) {
   const date = referenceDate ? newDayjs(referenceDate) : newDayjs();
@@ -38,6 +38,7 @@ function getDateRange(
         endDate: date.endOf('month').format('YYYY-MM-DD'),
       };
     case 'list':
+    case 'backlog':
       return {
         startDate: date.format('YYYY-MM-DD'),
         endDate: date.format('YYYY-MM-DD'),
@@ -162,8 +163,22 @@ export const Filters = () => {
     });
   }, [calendar]);
 
+  const setBacklog = useCallback(() => {
+    if (calendar.display === 'backlog') {
+      return;
+    }
+
+    const range = getDateRange('backlog');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: 'backlog',
+      customer: calendar.customer,
+    });
+  }, [calendar]);
+
   const setCalendarView = useCallback(() => {
-    if (calendar.display !== 'list') {
+    if (calendar.display !== 'list' && calendar.display !== 'backlog') {
       return;
     }
 
@@ -265,6 +280,8 @@ export const Filters = () => {
   );
 
   const isListView = calendar.display === 'list';
+  const isBacklogView = calendar.display === 'backlog';
+  const isCalendarView = !isListView && !isBacklogView;
 
   const openSearch = useCallback(() => {
     modal.openModal({
@@ -308,7 +325,7 @@ export const Filters = () => {
   return (
     <div className="text-textColor flex flex-row flex-wrap gap-[8px] items-center select-none">
       {/* phones: view switcher and filter first, then the date or list row */}
-      {!isListView && (
+      {isCalendarView && (
         <div className="flex flex-grow flex-row items-center gap-[10px] mobile:order-3 mobile:basis-full mobile:min-w-0 mobile:gap-[8px]">
           <div className="border h-[42px] border-newTableBorder bg-newTableBorder gap-[1px] flex items-center rounded-[8px] overflow-hidden mobile:flex-1 mobile:min-w-0">
             <div
@@ -372,12 +389,13 @@ export const Filters = () => {
           </div>
         </div>
       )}
-      {isListView && (
+      {!isCalendarView && (
         <div className="flex flex-grow flex-row items-center gap-[10px] mobile:flex-wrap mobile:order-3 mobile:basis-full mobile:min-w-0 mobile:gap-[8px]">
           <div
             className={clsx(
               'border h-[42px] border-newTableBorder bg-newTableBorder gap-[1px] flex items-center rounded-[8px] overflow-hidden mobile:order-2 mobile:w-full',
-              calendar.listTotalPages <= 1 && 'mobile:hidden'
+              calendar.listTotalPages <= 1 &&
+                (isBacklogView ? 'hidden' : 'mobile:hidden')
             )}
           >
             <div
@@ -436,7 +454,12 @@ export const Filters = () => {
               </svg>
             </div>
           </div>
-          <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full mobile:overflow-x-auto">
+          <div
+            className={clsx(
+              'flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full mobile:overflow-x-auto',
+              isBacklogView && 'hidden'
+            )}
+          >
             {listStateOptions.map((option) => (
               <div
                 key={option.value}
@@ -490,7 +513,7 @@ export const Filters = () => {
       <div
         className={clsx(
           'flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:flex-1 mobile:overflow-x-auto',
-          isListView && 'hidden mobile:flex'
+          !isCalendarView && 'hidden mobile:flex'
         )}
       >
         <div
@@ -520,7 +543,7 @@ export const Filters = () => {
         >
           {t('month', 'Month')}
         </div>
-        {/* the list toggle joins the view switcher on phones */}
+        {/* the list and backlog toggles join the view switcher on phones */}
         <div
           className={clsx(
             'hidden mobile:block pt-[6px] pb-[5px] cursor-pointer mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
@@ -530,13 +553,22 @@ export const Filters = () => {
         >
           {t('list', 'List')}
         </div>
+        <div
+          className={clsx(
+            'hidden mobile:block pt-[6px] pb-[5px] cursor-pointer mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            isBacklogView && 'text-textItemFocused bg-boxFocused'
+          )}
+          onClick={setBacklog}
+        >
+          {t('backlog', 'Backlog')}
+        </div>
       </div>
       <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:hidden">
         <div
           onClick={setCalendarView}
           className={clsx(
             'pt-[6px] pb-[5px] cursor-pointer flex justify-center items-center w-[34px] text-center rounded-[6px]',
-            !isListView && 'text-textItemFocused bg-boxFocused'
+            isCalendarView && 'text-textItemFocused bg-boxFocused'
           )}
         >
           {/*calendar*/}
@@ -579,6 +611,15 @@ export const Filters = () => {
               strokeLinejoin="round"
             />
           </svg>
+        </div>
+        <div
+          onClick={setBacklog}
+          className={clsx(
+            'pt-[6px] pb-[5px] px-[10px] cursor-pointer text-center rounded-[6px]',
+            isBacklogView && 'text-textItemFocused bg-boxFocused'
+          )}
+        >
+          {t('backlog', 'Backlog')}
         </div>
       </div>
       {filtersOpen && (

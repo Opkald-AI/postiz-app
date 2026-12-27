@@ -64,7 +64,7 @@ export const CalendarContext = createContext({
   setFilters: (filters: {
     startDate: string;
     endDate: string;
-    display: 'week' | 'month' | 'day' | 'list';
+    display: 'week' | 'month' | 'day' | 'list' | 'backlog';
     customer: string | null;
   }) => {
     /** empty **/
@@ -245,16 +245,25 @@ export const CalendarWeekProvider: FC<{
     return expandPosts(data);
   }, [filters, params]);
 
+  // the backlog is a list of posts too, the ones without a date
+  const isList = filters.display === 'list' || filters.display === 'backlog';
+
   // List view data fetcher
   const listParams = useMemo(() => {
     return new URLSearchParams({
       page: listPage.toString(),
       limit: '100',
       customer: filters?.customer?.toString() || '',
-      state: listState,
+      state: filters.display === 'backlog' ? 'backlog' : listState,
       ...(selectedChannels ? { integrations: selectedChannels.join(',') } : {}),
     }).toString();
-  }, [listPage, filters.customer, listState, selectedChannels]);
+  }, [
+    listPage,
+    filters.customer,
+    filters.display,
+    listState,
+    selectedChannels,
+  ]);
 
   const loadListData = useCallback(async () => {
     const response = await fetch(`/posts/list?${listParams}`);
@@ -267,7 +276,7 @@ export const CalendarWeekProvider: FC<{
     isLoading: calendarIsLoading,
     mutate: mutateCalendar,
   } = useSWR(
-    filters.display !== 'list' ? `/posts-${params}` : null,
+    !isList ? `/posts-${params}` : null,
     loadData,
     {
       refreshInterval: 3600000,
@@ -283,7 +292,7 @@ export const CalendarWeekProvider: FC<{
     isLoading: listIsLoading,
     mutate: mutateList,
   } = useSWR(
-    filters.display === 'list' ? `/posts-list-${listParams}` : null,
+    isList ? `/posts-list-${listParams}` : null,
     loadListData,
     {
       refreshInterval: 3600000,
@@ -322,7 +331,7 @@ export const CalendarWeekProvider: FC<{
     (newFilters: {
       startDate: string;
       endDate: string;
-      display: 'week' | 'month' | 'day' | 'list';
+      display: 'week' | 'month' | 'day' | 'list' | 'backlog';
       customer: string | null;
     }) => {
       setDisplaySaved(newFilters.display);
@@ -330,7 +339,7 @@ export const CalendarWeekProvider: FC<{
       setInternalData([]);
 
       // Reset page when switching to list view
-      if (newFilters.display === 'list') {
+      if (newFilters.display === 'list' || newFilters.display === 'backlog') {
         setListPage(0);
       }
 
@@ -391,7 +400,7 @@ export const CalendarWeekProvider: FC<{
   }, [mutateCalendar, mutateList]);
 
   // Determine loading state based on current view
-  const loading = filters.display === 'list' ? listIsLoading : calendarIsLoading;
+  const loading = isList ? listIsLoading : calendarIsLoading;
 
   // one clock for every calendar cell, instead of a timer per cell
   const currentHour = useNow('hour');
