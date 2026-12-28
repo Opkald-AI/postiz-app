@@ -15,6 +15,7 @@ import {
   Media,
   From,
   CreationMethod,
+  PostStage,
   State,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
@@ -1546,6 +1547,20 @@ export class PostsService {
     } catch (err) {}
 
     return { id, state };
+  }
+
+  async changeStage(orgId: string, id: string, stage: PostStage) {
+    const getPostById = await this._postRepository.getPostById(id, orgId);
+    if (!getPostById || getPostById.deletedAt) {
+      throw new BadRequestException('Post not found');
+    }
+
+    // the place of a scheduled or published post follows from its state
+    if (getPostById.state !== 'DRAFT') {
+      throw new BadRequestException('Only a draft can be moved on the board');
+    }
+
+    return this._postRepository.changeStage(orgId, id, stage);
   }
 
   async changeDate(

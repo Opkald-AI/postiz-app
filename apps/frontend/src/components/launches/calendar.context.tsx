@@ -64,7 +64,7 @@ export const CalendarContext = createContext({
   setFilters: (filters: {
     startDate: string;
     endDate: string;
-    display: 'week' | 'month' | 'day' | 'list' | 'backlog';
+    display: 'week' | 'month' | 'day' | 'list' | 'backlog' | 'board';
     customer: string | null;
   }) => {
     /** empty **/
@@ -259,8 +259,8 @@ export const CalendarWeekProvider: FC<{
     return expandPosts(data);
   }, [filters, params]);
 
-  // the backlog is a list of posts too, the ones without a date
-  const isList = filters.display === 'list' || filters.display === 'backlog';
+  // the backlog (the posts without a date) and the board are lists of posts too
+  const isList = ['list', 'backlog', 'board'].includes(filters.display);
 
   // List view data fetcher
   const listParams = useMemo(() => {
@@ -268,7 +268,7 @@ export const CalendarWeekProvider: FC<{
       page: listPage.toString(),
       limit: '100',
       customer: filters?.customer?.toString() || '',
-      state: filters.display === 'backlog' ? 'backlog' : listState,
+      state: filters.display === 'list' ? listState : filters.display,
       ...(selectedChannels ? { integrations: selectedChannels.join(',') } : {}),
     }).toString();
   }, [
@@ -345,7 +345,7 @@ export const CalendarWeekProvider: FC<{
     (newFilters: {
       startDate: string;
       endDate: string;
-      display: 'week' | 'month' | 'day' | 'list' | 'backlog';
+      display: 'week' | 'month' | 'day' | 'list' | 'backlog' | 'board';
       customer: string | null;
     }) => {
       setDisplaySaved(newFilters.display);
@@ -353,7 +353,7 @@ export const CalendarWeekProvider: FC<{
       setInternalData([]);
 
       // Reset page when switching to list view
-      if (newFilters.display === 'list' || newFilters.display === 'backlog') {
+      if (['list', 'backlog', 'board'].includes(newFilters.display)) {
         setListPage(0);
       }
 
