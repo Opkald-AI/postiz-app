@@ -373,6 +373,8 @@ export class PostsRepository {
             // everything that is still on its way, and what went out lately
             OR: [
               { state: { in: [State.DRAFT, State.QUEUE] } },
+              // a recurring post keeps its first date and still goes out
+              { intervalInDays: { not: null as number | null } },
               {
                 state: { in: [State.PUBLISHED, State.ERROR] },
                 publishDate: { gte: dayjs.utc().subtract(30, 'day').toDate() },

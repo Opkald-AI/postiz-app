@@ -43,7 +43,7 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
-import { groupBy, sortBy, uniqBy } from 'lodash';
+import { groupBy, omitBy, sortBy, uniqBy } from 'lodash';
 import SafeImage from '@gitroom/react/helpers/safe.image';
 import {
   isBrandMark,
@@ -969,7 +969,11 @@ export const BoardView = () => {
   const [moved, setMoved] = useState<Record<string, PostStage>>({});
 
   useEffect(() => {
-    setMoved({});
+    setMoved((all) =>
+      omitBy(all, (stage, id) =>
+        listPosts.some((p) => p.id === id && getBoardStage(p) === stage)
+      )
+    );
   }, [listPosts]);
 
   const columns = useMemo(
@@ -990,11 +994,15 @@ export const BoardView = () => {
   const move = useCallback(
     async (id: string, stage: PostStage) => {
       setMoved((all) => ({ ...all, [id]: stage }));
-      const { ok } = await fetch(`/posts/${id}/stage`, {
-        method: 'PUT',
-        body: JSON.stringify({ stage }),
-      });
-      if (!ok) {
+      try {
+        const { ok } = await fetch(`/posts/${id}/stage`, {
+          method: 'PUT',
+          body: JSON.stringify({ stage }),
+        });
+        if (!ok) {
+          throw new Error('Could not move the post');
+        }
+      } catch {
         setMoved(({ [id]: _, ...all }) => all);
         toaster.show(
           t('could_not_move_post', 'Could not move the post'),
