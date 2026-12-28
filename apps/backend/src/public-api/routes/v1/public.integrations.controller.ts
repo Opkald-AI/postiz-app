@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   HttpException,
+  NotFoundException,
   Param,
   Post,
   Put,
@@ -60,6 +61,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { GetOrgActivityDto } from '@gitroom/nestjs-libraries/dtos/analytics/get.org.activity.dto';
 import { ResetCreditsDto } from '@gitroom/nestjs-libraries/dtos/billing/reset.credits.dto';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
+import { DocsService } from '@gitroom/nestjs-libraries/database/prisma/docs/docs.service';
 import dayjs from 'dayjs';
 
 @ApiTags('Public API')
@@ -76,7 +78,8 @@ export class PublicIntegrationsController {
     private _adminStatsService: AdminStatsService,
     private _organizationService: OrganizationService,
     private _clippingService: ClippingService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _docsService: DocsService
   ) {}
 
   @Post('/upload')
@@ -307,6 +310,26 @@ export class PublicIntegrationsController {
         ? { id: user.id, name: user.name, picture: user.picture?.path || null }
         : null,
     };
+  }
+
+  // Read only: docs are written in the app, not with an API key
+  @Get('/documents')
+  async listDocs(@GetOrgFromRequest() org: Organization) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._docsService.getDocsByOrgId(org.id);
+  }
+
+  @Get('/documents/:id')
+  async getDoc(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    const doc = await this._docsService.getDoc(org.id, id);
+    if (!doc) {
+      throw new NotFoundException('Doc not found');
+    }
+    return doc;
   }
 
   @Get('/groups')
