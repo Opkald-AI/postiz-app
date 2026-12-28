@@ -27,10 +27,12 @@ COPY apps/frontend/package.json /app/apps/frontend/
 COPY apps/orchestrator/package.json /app/apps/orchestrator/
 COPY apps/sdk/package.json /app/apps/sdk/
 COPY apps/frontend/scripts /app/apps/frontend/scripts
-COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma /app/libraries/nestjs-libraries/src/database/prisma/
-RUN pnpm install
+# The postinstall of the root package makes the Prisma client from the schema. Do that
+# below, so that a change of the schema does not install every package again.
+RUN npm pkg delete scripts.postinstall && pnpm install --frozen-lockfile
 
 COPY . /app
+RUN pnpm run prisma-generate
 COPY var/docker/nginx.conf /etc/nginx/nginx.conf
 
 # The version changes with every build, so it comes after the install.
