@@ -6,6 +6,7 @@ import {
   CreationMethod,
   Integration,
   Post,
+  PostStage,
   State,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
@@ -367,6 +368,19 @@ export class PostsRepository {
         ? { state: State.DRAFT }
         : stateFilter === 'published'
         ? { state: State.PUBLISHED }
+        : stateFilter === 'board'
+        ? {
+            // everything that is still on its way, and what went out lately
+            OR: [
+              { state: { in: [State.DRAFT, State.QUEUE] } },
+              // a recurring post keeps its first date and still goes out
+              { intervalInDays: { not: null as number | null } },
+              {
+                state: { in: [State.PUBLISHED, State.ERROR] },
+                publishDate: { gte: dayjs.utc().subtract(30, 'day').toDate() },
+              },
+            ],
+          }
         : {
             state: {
               in: [State.QUEUE, State.DRAFT, State.PUBLISHED, State.ERROR],
@@ -387,16 +401,18 @@ export class PostsRepository {
         },
       ],
       ...stateAndDate,
-      backlog: stateFilter === 'backlog',
+      ...(stateFilter === 'board' ? {} : { backlog: stateFilter === 'backlog' }),
       // Published posts were already posted (publishDate in the past), so fetch
       // all of them; everything else stays upcoming. Ordering handles the rest.
       // A post in the backlog has no date to filter on.
-      ...(stateFilter === 'published' || stateFilter === 'backlog'
+      ...(['published', 'backlog', 'board'].includes(stateFilter)
         ? {}
         : { publishDate: { gte: dayjs.utc().toDate() } }),
       deletedAt: null as Date | null,
       parentPostId: null as string | null,
-      ...(stateFilter === 'backlog' ? {} : { intervalInDays: null }),
+      ...(['backlog', 'board'].includes(stateFilter)
+        ? {}
+        : { intervalInDays: null }),
 
       integration: {
         deletedAt: null as any,
@@ -420,7 +436,7 @@ export class PostsRepository {
         skip,
         take: limit,
         orderBy:
-          stateFilter === 'backlog'
+          ['backlog', 'board'].includes(stateFilter)
             ? { createdAt: 'desc' }
             : { publishDate: orderDirection },
         select: {
@@ -432,6 +448,8 @@ export class PostsRepository {
           state: true,
           intervalInDays: true,
           group: true,
+          backlog: true,
+          stage: true,
           creationMethod: true,
           tags: {
             where: {
@@ -849,6 +867,22 @@ export class PostsRepository {
               releaseURL: null,
             }
           : {}),
+      },
+    });
+  }
+
+  changeStage(orgId: string, id: string, stage: PostStage) {
+    return this._post.model.post.update({
+      where: {
+        organizationId: orgId,
+        id,
+      },
+      data: {
+        stage,
+      },
+      select: {
+        id: true,
+        stage: true,
       },
     });
   }

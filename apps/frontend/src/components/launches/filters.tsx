@@ -16,7 +16,7 @@ import { SearchPostsModal } from '@gitroom/frontend/components/launches/search.p
 
 // Helper function to get start and end dates based on display type
 function getDateRange(
-  display: 'day' | 'week' | 'month' | 'list' | 'backlog',
+  display: 'day' | 'week' | 'month' | 'list' | 'backlog' | 'board',
   referenceDate?: string
 ) {
   const date = referenceDate ? newDayjs(referenceDate) : newDayjs();
@@ -39,6 +39,7 @@ function getDateRange(
       };
     case 'list':
     case 'backlog':
+    case 'board':
       return {
         startDate: date.format('YYYY-MM-DD'),
         endDate: date.format('YYYY-MM-DD'),
@@ -177,8 +178,22 @@ export const Filters = () => {
     });
   }, [calendar]);
 
+  const setBoard = useCallback(() => {
+    if (calendar.display === 'board') {
+      return;
+    }
+
+    const range = getDateRange('board');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: 'board',
+      customer: calendar.customer,
+    });
+  }, [calendar]);
+
   const setCalendarView = useCallback(() => {
-    if (calendar.display !== 'list' && calendar.display !== 'backlog') {
+    if (!['list', 'backlog', 'board'].includes(calendar.display)) {
       return;
     }
 
@@ -281,7 +296,8 @@ export const Filters = () => {
 
   const isListView = calendar.display === 'list';
   const isBacklogView = calendar.display === 'backlog';
-  const isCalendarView = !isListView && !isBacklogView;
+  const isBoardView = calendar.display === 'board';
+  const isCalendarView = !isListView && !isBacklogView && !isBoardView;
 
   const openSearch = useCallback(() => {
     modal.openModal({
@@ -395,7 +411,7 @@ export const Filters = () => {
             className={clsx(
               'border h-[42px] border-newTableBorder bg-newTableBorder gap-[1px] flex items-center rounded-[8px] overflow-hidden mobile:order-2 mobile:w-full',
               calendar.listTotalPages <= 1 &&
-                (isBacklogView ? 'hidden' : 'mobile:hidden')
+                (isListView ? 'mobile:hidden' : 'hidden')
             )}
           >
             <div
@@ -457,7 +473,7 @@ export const Filters = () => {
           <div
             className={clsx(
               'flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full mobile:overflow-x-auto',
-              isBacklogView && 'hidden'
+              !isListView && 'hidden'
             )}
           >
             {listStateOptions.map((option) => (
@@ -543,7 +559,7 @@ export const Filters = () => {
         >
           {t('month', 'Month')}
         </div>
-        {/* the list and backlog toggles join the view switcher on phones */}
+        {/* the list, backlog and board toggles join the view switcher on phones */}
         <div
           className={clsx(
             'hidden mobile:block pt-[6px] pb-[5px] cursor-pointer mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
@@ -561,6 +577,15 @@ export const Filters = () => {
           onClick={setBacklog}
         >
           {t('backlog', 'Backlog')}
+        </div>
+        <div
+          className={clsx(
+            'hidden mobile:block pt-[6px] pb-[5px] cursor-pointer mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            isBoardView && 'text-textItemFocused bg-boxFocused'
+          )}
+          onClick={setBoard}
+        >
+          {t('board', 'Board')}
         </div>
       </div>
       <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:hidden">
@@ -620,6 +645,15 @@ export const Filters = () => {
           )}
         >
           {t('backlog', 'Backlog')}
+        </div>
+        <div
+          onClick={setBoard}
+          className={clsx(
+            'pt-[6px] pb-[5px] px-[10px] cursor-pointer text-center rounded-[6px]',
+            isBoardView && 'text-textItemFocused bg-boxFocused'
+          )}
+        >
+          {t('board', 'Board')}
         </div>
       </div>
       {filtersOpen && (
