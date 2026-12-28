@@ -5,6 +5,7 @@ import React, {
   Fragment,
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -35,7 +36,7 @@ import clsx from 'clsx';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { ExistingDataContextProvider } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useDrag, useDrop } from 'react-dnd';
-import { Integration, Post, State, Tags } from '@prisma/client';
+import { Integration, Post, PostStage, State, Tags } from '@prisma/client';
 import { useAddProvider } from '@gitroom/frontend/components/launches/add.provider.component';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { timer } from '@gitroom/helpers/utils/timer';
@@ -823,11 +824,223 @@ export const BacklogView = () => {
   );
 };
 
+type BoardPost = ReturnType<typeof useCalendar>['listPosts'][number];
+
+// the stages of a post on the board, from left to right
+const useBoardStages = () => {
+  const t = useT();
+  return useMemo(
+    (): { stage: PostStage; title: string }[] => [
+      { stage: 'IDEA', title: t('board_idea', 'Backlog / raw idea') },
+      { stage: 'WRITING', title: t('board_writing', 'Post in the making') },
+      {
+        stage: 'FIRST_DRAFT',
+        title: t('board_first_draft', 'First draft done'),
+      },
+      { stage: 'REVIEW', title: t('board_review', 'To be reviewed by Christian') },
+      { stage: 'FINAL_REVIEW', title: t('board_final_review', 'Final review') },
+      { stage: 'READY', title: t('board_ready', 'Ready to post') },
+      { stage: 'POSTED', title: t('board_posted', 'Posted') },
+    ],
+    [t]
+  );
+};
+
+// a draft is where it was put, the others follow from their state. A post that
+// failed goes back to the ones that still have to go out
+const getBoardStage = (post: BoardPost): PostStage =>
+  post.state === 'PUBLISHED'
+    ? 'POSTED'
+    : post.state === 'DRAFT'
+    ? post.stage || 'IDEA'
+    : 'READY';
+
+const BoardCard: FC<{
+  post: BoardPost;
+  stage: PostStage;
+  move: (id: string, stage: PostStage) => void;
+}> = ({ post, stage, move }) => {
+  const t = useT();
+  const user = useUser();
+  const stages = useBoardStages();
+  const { integrations } = useCalendar();
+  const {
+    editPost,
+    deletePost,
+    copyDebugJson,
+    openStatistics,
+    openMissingRelease,
+    openPost,
+  } = usePostActions();
+
+  return (
+    <div className="flex flex-col gap-[4px]">
+      <CalendarItem
+        display="day"
+        isBeforeNow={false}
+        date={fromUtc(post.publishDate)}
+        state={post.state}
+        statistics={openStatistics(post.id)}
+        missingRelease={openMissingRelease(post.id)}
+        openPost={openPost(post)}
+        editPost={editPost(post, false)}
+        duplicatePost={editPost(post, true)}
+        copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
+        post={post}
+        integrations={integrations}
+        deletePost={deletePost(post)}
+        showContent={true}
+      />
+      {!post.backlog && (
+        <div className="text-textColor/50 text-[12px]">
+          {fromUtc(post.publishDate).format(
+            isUSCitizen() ? 'MM/DD/YYYY hh:mm A' : 'DD/MM/YYYY HH:mm'
+          )}
+        </div>
+      )}
+      {/* a phone can't drag a card to another column */}
+      {post.state === 'DRAFT' && (
+        <select
+          aria-label={t('move_to', 'Move to')}
+          value={stage}
+          onChange={(e) => move(post.id, e.target.value as PostStage)}
+          className="hidden mobile:block h-[36px] px-[8px] rounded-[8px] border border-newTableBorder bg-newBgColorInner text-textColor text-[13px] outline-none"
+        >
+          {stages.map((p) => (
+            <option key={p.stage} value={p.stage}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+};
+
+const BoardColumn: FC<{
+  stage: PostStage;
+  title: string;
+  posts: BoardPost[];
+  canMove: (id: string, stage: PostStage) => boolean;
+  move: (id: string, stage: PostStage) => void;
+}> = ({ stage, title, posts, canMove, move }) => {
+  const [{ isOver }, drop] = useDrop(
+    () => ({
+      accept: 'post',
+      canDrop: (item: any) => canMove(item.id, stage),
+      drop: (item: any) => move(item.id, stage),
+      collect: (monitor) => ({
+        isOver: monitor.isOver() && monitor.canDrop(),
+      }),
+    }),
+    [stage, canMove, move]
+  );
+
+  return (
+    <div
+      // @ts-ignore
+      ref={drop}
+      className={clsx(
+        'flex flex-col flex-1 min-w-[170px] mobile:min-w-[250px] h-full rounded-[10px] border bg-newTableHeader',
+        isOver ? 'border-btnPrimary' : 'border-newTableBorder'
+      )}
+    >
+      <div className="flex items-center gap-[8px] p-[12px] text-[14px] font-[600] text-textColor">
+        <div className="flex-1">{title}</div>
+        <div className="opacity-70">{posts.length}</div>
+      </div>
+      <div className="flex flex-col flex-1 gap-[12px] px-[10px] pt-[6px] pb-[10px] overflow-y-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
+        {posts.map((post) => (
+          <BoardCard key={post.id} post={post} stage={stage} move={move} />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// the posts by the stage they are in
+export const BoardView = () => {
+  const t = useT();
+  const fetch = useFetch();
+  const toaster = useToaster();
+  const stages = useBoardStages();
+  const { loading, listPosts, reloadCalendarView } = useCalendar();
+  // the cards that were just moved, until the reloaded posts have their stage
+  const [moved, setMoved] = useState<Record<string, PostStage>>({});
+
+  useEffect(() => {
+    setMoved({});
+  }, [listPosts]);
+
+  const columns = useMemo(
+    () => groupBy(listPosts, (post) => moved[post.id] || getBoardStage(post)),
+    [listPosts, moved]
+  );
+
+  const canMove = useCallback(
+    (id: string, stage: PostStage) => {
+      const post = listPosts.find((p) => p.id === id);
+      return (
+        post?.state === 'DRAFT' && (moved[id] || getBoardStage(post)) !== stage
+      );
+    },
+    [listPosts, moved]
+  );
+
+  const move = useCallback(
+    async (id: string, stage: PostStage) => {
+      setMoved((all) => ({ ...all, [id]: stage }));
+      const { ok } = await fetch(`/posts/${id}/stage`, {
+        method: 'PUT',
+        body: JSON.stringify({ stage }),
+      });
+      if (!ok) {
+        setMoved(({ [id]: _, ...all }) => all);
+        toaster.show(
+          t('could_not_move_post', 'Could not move the post'),
+          'warning'
+        );
+      }
+      reloadCalendarView();
+    },
+    [fetch, toaster, t, reloadCalendarView]
+  );
+
+  if (loading) {
+    return (
+      <div className="flex flex-col flex-1 items-center justify-center">
+        <div className="text-textColor">{t('loading', 'Loading...')}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col flex-1 relative">
+      <div className="absolute start-0 top-0 w-full h-full overflow-x-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
+        <div className="flex gap-[10px] h-full min-w-fit pb-[6px]">
+          {stages.map(({ stage, title }) => (
+            <BoardColumn
+              key={stage}
+              stage={stage}
+              title={title}
+              posts={columns[stage] || []}
+              canMove={canMove}
+              move={move}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const Calendar = () => {
   const { display } = useCalendar();
   return (
     <>
-      {display === 'backlog' ? (
+      {display === 'board' ? (
+        <BoardView />
+      ) : display === 'backlog' ? (
         <BacklogView />
       ) : display === 'list' ? (
         <ListView />

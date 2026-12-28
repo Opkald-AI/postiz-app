@@ -14,7 +14,8 @@ export type PostListStateFilter =
   | 'scheduled'
   | 'draft'
   | 'published'
-  | 'backlog';
+  | 'backlog'
+  | 'board';
 
 export class GetPostsListDto {
   @IsOptional()
@@ -41,6 +42,6 @@ export class GetPostsListDto {
   integrations?: string[];
 
   @IsOptional()
-  @IsIn(['all', 'scheduled', 'draft', 'published', 'backlog'])
+  @IsIn(['all', 'scheduled', 'draft', 'published', 'backlog', 'board'])
   state?: PostListStateFilter = 'all';
 }
