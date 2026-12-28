@@ -263,27 +263,31 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     [integrations]
   );
 
-  const askClose = useCallback(async () => {
-    if (!activateExitButton || dummy) {
-      return;
-    }
+  // a post that is stored already, an agent's proposal comes without this field
+  const isStored = existingPosts.every(
+    (p) => typeof p.posts?.[0]?.backlog === 'boolean'
+  );
 
-    if (
-      await deleteDialog(
-        t(
-          'are_you_sure_you_want_to_close_this_modal_all_data_will_be_lost',
-          'Are you sure you want to close this modal? (all data will be lost)'
-        ),
-        t('yes_close_it', 'Yes, close it!')
-      )
-    ) {
-      if (customClose) {
-        customClose();
-        return;
-      }
-      (onClose || modal.closeAll)();
-    }
-  }, [activateExitButton, dummy]);
+  // what a save would store, to know whether there is something to save
+  const getEdits = useCallback(
+    async () => ({
+      values: JSON.stringify([await ref.current?.getAllValues(), tags, repeater]),
+      dates: Object.fromEntries(
+        selectedIntegrations.map((p) => [
+          p.integration.id,
+          (channelDates[p.integration.id] || date).valueOf(),
+        ])
+      ),
+    }),
+    [tags, repeater, date, channelDates, selectedIntegrations]
+  );
+
+  // the post as it was opened, taken right before the first click or key: the
+  // editor has loaded by then and nothing is edited yet
+  const opened = useRef<ReturnType<typeof getEdits>>(undefined);
+  const rememberOpened = useCallback(() => {
+    opened.current = opened.current || getEdits();
+  }, [getEdits]);
 
   const deletePost = useCallback(async () => {
     setLoading(true);
@@ -387,7 +391,12 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   }, [existingData, mutate, modal, integrations, date, channelDates]);
 
   const schedule = useCallback(
-    (type: 'draft' | 'now' | 'schedule' | 'update', backlog = false) =>
+    (
+      type: 'draft' | 'now' | 'schedule' | 'update',
+      backlog = false,
+      // only saves the edits, every channel keeps its state
+      keepState = false
+    ) =>
     async () => {
       let republish = false;
       // the channels saved as another type, the rest are saved as `type`
@@ -409,6 +418,33 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           : p.posts?.[0]?.state === 'QUEUE' && !published.includes(p)
           ? 'schedule'
           : 'update';
+
+      // the channels that got another date
+      let moved: string[] = [];
+      if (keepState) {
+        // saving never publishes, and this date would do it right away
+        if (existingPosts.some((p) => waiting(p) && passed(p))) {
+          toaster.show(
+            t(
+              'date_passed_pick_another',
+              'The date already passed, choose another one to save the post'
+            ),
+            'warning'
+          );
+          return;
+        }
+
+        for (const p of existingPosts) {
+          // one that went out while the editor was open doesn't go out again
+          saveAs[p.integration] =
+            p.posts?.[0]?.state === 'QUEUE' && !waiting(p)
+              ? 'update'
+              : asItIs(p);
+        }
+        const { dates } = await getEdits();
+        const before = (await opened.current)?.dates || dates;
+        moved = Object.keys(dates).filter((id) => dates[id] !== before[id]);
+      }
 
       const isRecurring =
         !!repeater || !!existingData?.posts?.[0]?.intervalInDays;
@@ -843,7 +879,15 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
 
       // a draft saves without the question, it's asked once the draft is
       // scheduled
-      if (!dummy && type !== 'draft' && shortlinkPreference !== 'NO') {
+      if (
+        !dummy &&
+        type !== 'draft' &&
+        shortlinkPreference !== 'NO' &&
+        // a plain save has no questions
+        (!keepState ||
+          (shortlinkPreference === 'YES' &&
+            posts.some((p: any) => saveTypeOf(p.integration.id) !== 'draft')))
+      ) {
         const shortLinkUrl = await (
           await fetch('/posts/should-shortlink', {
             method: 'POST',
@@ -914,15 +958,27 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           // every type of save is its own request, the drafts last, since a
           // draft save skips the checks the others still run
           let saved = false;
-          for (const requestType of ['update', 'schedule', 'now', 'draft']) {
+          for (const { requestType, dated } of [
+            { requestType: 'update' },
+            { requestType: 'schedule' },
+            { requestType: 'now' },
+            { requestType: 'draft', dated: true },
+            { requestType: 'draft', dated: false },
+          ]) {
             const request = {
               type: requestType,
               // a channel that only stays a draft stays where it is
               ...(type === 'draft' && requestType === 'draft'
                 ? { backlog }
+                : // a post in the backlog that got a date leaves it
+                dated
+                ? { backlog: false }
                 : {}),
               posts: posts.filter(
-                (p: any) => saveTypeOf(p.integration.id) === requestType
+                (p: any) =>
+                  saveTypeOf(p.integration.id) === requestType &&
+                  (dated === undefined ||
+                    moved.includes(p.integration.id) === dated)
               ),
             };
             if (!request.posts.length) {
@@ -960,6 +1016,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           toaster.show(
             backlog
               ? t('saved_to_backlog', 'Saved to backlog')
+              : keepState
+              ? t('saved', 'Saved')
               : !existingData.integration
               ? t('added_successfully', 'Added successfully')
               : t('updated_successfully', 'Updated successfully')
@@ -975,6 +1033,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           (onClose || modal.closeAll)();
         }
       }
+
+      return true;
     },
     [
       ref,
@@ -989,8 +1049,98 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       dummy,
       shortlinkPreferenceData,
       stripLinks,
+      getEdits,
     ]
   );
+
+  // saves the edits, a new post goes to the backlog. False when it didn't work
+  const save = useCallback(async () => {
+    try {
+      return !!(await (!existingData.integration
+        ? schedule('draft', true)
+        : schedule('update', false, true))());
+    } catch {
+      // no connection, the edits stay in the editor
+      toaster.show(t('post_save_failed', 'Could not save the post'), 'warning');
+      setLoading(false);
+      return false;
+    }
+  }, [schedule]);
+
+  const askClose = useCallback(async () => {
+    if (!activateExitButton || dummy || loading) {
+      return;
+    }
+
+    const close = () => (customClose || onClose || modal.closeAll)();
+    const isNew = !existingData.integration;
+    let failed = false;
+
+    // the standalone editor has its own window and only saves when asked to
+    if (!addEditSets && !customClose && !locked && (isNew || isStored)) {
+      const edits = await getEdits();
+      const before = await (opened.current || edits);
+      const edited =
+        before.values !== edits.values ||
+        JSON.stringify(before.dates) !== JSON.stringify(edits.dates);
+
+      if (!isNew && !edited) {
+        close();
+        return;
+      }
+
+      // a new post without a channel has nowhere to be saved
+      if (edited && selectedIntegrations.length) {
+        if (await save()) {
+          return;
+        }
+        failed = true;
+      }
+    }
+
+    if (
+      await deleteDialog(
+        failed
+          ? t(
+              'could_not_save_close_anyway',
+              'Your edits could not be saved. Do you want to close without saving?'
+            )
+          : t(
+              'are_you_sure_you_want_to_close_this_modal_all_data_will_be_lost',
+              'Are you sure you want to close this modal? (all data will be lost)'
+            ),
+        t('yes_close_it', 'Yes, close it!')
+      )
+    ) {
+      close();
+    }
+  }, [
+    activateExitButton,
+    dummy,
+    loading,
+    locked,
+    addEditSets,
+    isStored,
+    selectedIntegrations,
+    getEdits,
+    save,
+  ]);
+
+  // a stored post is saved as it is, whatever its state
+  const canSave = !dummy && !addEditSets && isStored;
+  const inBacklog = canSave && existingPosts.every((p) => p.posts[0].backlog);
+  const isDatedDraft =
+    canSave &&
+    existingPosts.every(
+      (p) => p.posts[0].state === 'DRAFT' && !p.posts[0].backlog
+    );
+  // the other two draft buttons only move the post once it has its own Save
+  const draftLabel = inBacklog
+    ? t('move_to_calendar_as_draft', 'Move to calendar')
+    : t('save_as_draft', 'Save as Draft');
+  const backlogLabel = canSave
+    ? t('move_to_backlog', 'Move to backlog')
+    : t('save_to_backlog', 'Save to backlog');
 
   const scheduleLabel = dummy
     ? t('create_output', 'Create output')
@@ -1002,6 +1152,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
 
   // a post that went out has no place in the backlog
   const canBacklog =
+    !inBacklog &&
     !dummy &&
     !addEditSets &&
     existingPosts.every(
@@ -1017,9 +1168,18 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         },
       ]
     : [
+        ...(canSave
+          ? [
+              {
+                label: t('save', 'Save'),
+                variant: 'primary' as const,
+                onClick: save,
+              },
+            ]
+          : []),
         {
           label: scheduleLabel,
-          variant: 'primary',
+          variant: canSave ? 'tertiary' : 'primary',
           onClick: schedule('schedule'),
         },
         ...(!dummy
@@ -1031,15 +1191,19 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               },
             ]
           : []),
-        {
-          label: t('save_as_draft', 'Save as Draft'),
-          variant: 'tertiary',
-          onClick: schedule('draft'),
-        },
+        ...(!isDatedDraft
+          ? [
+              {
+                label: draftLabel,
+                variant: 'tertiary' as const,
+                onClick: schedule('draft'),
+              },
+            ]
+          : []),
         ...(canBacklog
           ? [
               {
-                label: t('save_to_backlog', 'Save to backlog'),
+                label: backlogLabel,
                 variant: 'tertiary' as const,
                 onClick: schedule('draft', true),
               },
@@ -1089,7 +1253,12 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   );
 
   return (
-    <div className="w-full h-full flex-1 p-[40px] mobile:p-0 mobile:h-auto mobile:min-h-full flex relative">
+    <div
+      onPointerDownCapture={rememberOpened}
+      onKeyDownCapture={rememberOpened}
+      onDragEnterCapture={rememberOpened}
+      className="w-full h-full flex-1 p-[40px] mobile:p-0 mobile:h-auto mobile:min-h-full flex relative"
+    >
       <div className="flex flex-1 min-w-0 bg-newBgColorInner rounded-[20px] mobile:rounded-none flex-col">
         <MobileTopBar
           onBack={askClose}
@@ -1335,10 +1504,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 onClick={schedule('draft', true)}
                 className="cursor-pointer disabled:cursor-not-allowed px-[20px] h-[44px] bg-btnSimple justify-center items-center flex rounded-[8px] text-[15px] font-[600] whitespace-nowrap"
               >
-                {t('save_to_backlog', 'Save to backlog')}
+                {backlogLabel}
               </button>
             )}
-            {!addEditSets && (
+            {!addEditSets && !isDatedDraft && (
               <button
                 disabled={
                   selectedIntegrations.length === 0 || loading || locked
@@ -1352,8 +1521,19 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   </div>
                 )}
                 <div className={clsx(loading && 'invisible')}>
-                  {t('save_as_draft', 'Save as Draft')}
+                  {draftLabel}
                 </div>
+              </button>
+            )}
+            {canSave && (
+              <button
+                disabled={
+                  selectedIntegrations.length === 0 || loading || locked
+                }
+                onClick={save}
+                className="text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-80 px-[28px] h-[44px] bg-btnPrimary justify-center items-center flex rounded-[8px] text-[15px] font-[600]"
+              >
+                {t('save', 'Save')}
               </button>
             )}
             {addEditSets && (
