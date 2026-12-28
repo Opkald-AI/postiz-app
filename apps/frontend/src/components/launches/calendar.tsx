@@ -764,11 +764,87 @@ export const ListView = () => {
   );
 };
 
+// the text of a post, with its lines kept apart
+const postLines = (content: string) =>
+  stripHtmlValidation(
+    'none',
+    content.replace(/<\/(p|li|h[1-3])>/gi, '$&\n'),
+    false,
+    true,
+    false
+  ).trim();
+
+// a backlog post on one line: its first line as the title, then the rest
+const BacklogRow: FC<{
+  post: Post & { integration: Integration; tags: { tag: Tags }[] };
+  editPost: () => void;
+  duplicatePost: () => void;
+  deletePost: () => void;
+}> = ({ post, editPost, duplicatePost, deletePost }) => {
+  const t = useT();
+  const [title, ...rest] = postLines(post.content)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="group flex items-center gap-[10px] min-h-[44px] rounded-[8px] bg-newColColor px-[12px] text-[14px] text-textColor">
+      <button
+        type="button"
+        onClick={editPost}
+        className="flex flex-1 min-w-0 items-center gap-[10px] self-stretch text-start cursor-pointer"
+      >
+        <div className="relative w-[20px] shrink-0">
+          <img
+            alt={post.integration.name}
+            className="w-[20px] h-[20px] rounded-[8px]"
+            src={post.integration.picture || '/no-picture.jpg'}
+          />
+          <PlatformIcon
+            identifier={post.integration.providerIdentifier}
+            size={12}
+            className="absolute z-10 top-[10px] end-0"
+            iconClassName="w-[12px] h-[12px] rounded-[8px] border border-fifth"
+            markClassName="bg-newColColor"
+          />
+        </div>
+        <div className="truncate font-[600] shrink-0 max-w-[55%] mobile:shrink mobile:max-w-full">
+          {title || t('no_content', 'no content')}
+        </div>
+        <div className="truncate flex-1 min-w-0 opacity-60 mobile:hidden">
+          {rest.join(' ')}
+        </div>
+      </button>
+      <div className="hidden group-hover:flex group-focus-within:flex mobile:!hidden shrink-0 gap-[12px] text-[12px]">
+        <button type="button" className="hover:underline" onClick={duplicatePost}>
+          {t('duplicate', 'Duplicate')}
+        </button>
+        <button
+          type="button"
+          className="hover:underline text-red-500"
+          onClick={deletePost}
+        >
+          {t('delete', 'Delete')}
+        </button>
+      </div>
+      {post.tags.map(({ tag }) => (
+        <div
+          key={tag.id}
+          className="shrink-0 max-w-[160px] truncate rounded-[6px] px-[8px] py-[2px] text-[12px] text-white text-shadow-tags"
+          style={{ backgroundColor: tag.color }}
+        >
+          {tag.name}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 // the drafts without a date
 export const BacklogView = () => {
   const t = useT();
   const user = useUser();
-  const { integrations, loading, listPosts } = useCalendar();
+  const { integrations, loading, listPosts, backlogLayout } = useCalendar();
   const { editPost, deletePost, copyDebugJson, openStatistics, openPost } =
     usePostActions();
 
@@ -791,6 +867,26 @@ export const BacklogView = () => {
             'backlog_empty_hint',
             'Create a post and choose "Save to backlog" to keep it here until you pick a date.'
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (backlogLayout === 'list') {
+    return (
+      <div className="flex flex-col flex-1 relative">
+        <div className="absolute start-0 top-0 w-full h-full overflow-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
+          <div className="flex flex-col gap-[6px] p-[10px]">
+            {listPosts.map((post) => (
+              <BacklogRow
+                key={post.id}
+                post={post}
+                editPost={editPost(post, false)}
+                duplicatePost={editPost(post, true)}
+                deletePost={deletePost(post)}
+              />
+            ))}
+          </div>
         </div>
       </div>
     );

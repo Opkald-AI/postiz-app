@@ -470,6 +470,25 @@ export const Filters = () => {
               </svg>
             </div>
           </div>
+          {isBacklogView && (
+            <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full">
+              {(['cards', 'list'] as const).map((layout) => (
+                <button
+                  key={layout}
+                  type="button"
+                  aria-pressed={calendar.backlogLayout === layout}
+                  onClick={() => calendar.setBacklogLayout(layout)}
+                  className={clsx(
+                    'pt-[6px] pb-[5px] cursor-pointer min-w-[80px] px-[12px] text-center rounded-[6px] mobile:flex-1',
+                    calendar.backlogLayout === layout &&
+                      'text-textItemFocused bg-boxFocused'
+                  )}
+                >
+                  {layout === 'cards' ? t('cards', 'Cards') : t('list', 'List')}
+                </button>
+              ))}
+            </div>
+          )}
           <div
             className={clsx(
               'flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full mobile:overflow-x-auto',

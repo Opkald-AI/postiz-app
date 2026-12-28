@@ -90,12 +90,19 @@ export const CalendarContext = createContext({
   setListState: (state: ListStateFilter) => {
     /** empty **/
   },
+  // how the backlog shows its posts
+  backlogLayout: 'cards' as BacklogLayout,
+  setBacklogLayout: (layout: BacklogLayout) => {
+    /** empty **/
+  },
   selectedChannels: null as string[] | null,
   setSelectedChannels: (channels: string[] | null) => {
     /** empty **/
   },
   currentHour: newDayjs().startOf('hour'),
 });
+
+export type BacklogLayout = 'cards' | 'list';
 
 export interface Integrations {
   name: string;
@@ -203,6 +210,13 @@ export const CalendarWeekProvider: FC<{
     initStartDate && initEndDate
       ? { startDate: initStartDate, endDate: initEndDate }
       : getDateRange(display);
+
+  const [backlogLayoutSaved, setBacklogLayout] = useCookie(
+    'backlog-layout',
+    'cards'
+  );
+  const backlogLayout: BacklogLayout =
+    backlogLayoutSaved === 'list' ? 'list' : 'cards';
 
   const [selectedChannels, setSelectedChannelsRaw] = useState<
     string[] | null
@@ -437,6 +451,8 @@ export const CalendarWeekProvider: FC<{
         setListPage,
         listState,
         setListState,
+        backlogLayout,
+        setBacklogLayout,
         selectedChannels,
         setSelectedChannels,
         currentHour,
